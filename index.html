@@ -75,7 +75,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <span class="count" id="count"></span>
 </div>
 <p class="note">年度・作物・キーワード・日付範囲を組み合わせて絞り込み、「検索」を押すと作業記録を表示します。空欄の項目では絞り込みません。日付を押すと、その記録を入力画面に呼び出します。</p>
-<div class="actions" style="margin:6px 0 0"><button type="button" id="deleteRangeBtn" class="danger">選択した年度の記録を削除</button></div>
+<div class="actions" style="margin:6px 0 0"><button type="button" id="deleteRangeBtn" class="danger">検索結果をすべて削除</button></div>
 <div id="entries"></div>
 </section>
 
@@ -96,7 +96,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const PAGE_TEMPLATE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const KEY='farmWorkDiary_v2';
 const FILE_NAME='agricultural_work_diary_v3.html';
-let records=[],editingId=null,focusYear=null,searched=false;
+let records=[],editingId=null,focusYear=null,searched=false,shownIds=[];
 const $=id=>document.getElementById(id);
 const fields=['date','crop','work','fieldName','fieldNote','note'];
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -164,9 +164,9 @@ function baseFiltered(){
 function render(){
  refreshFilters();
  const base=baseFiltered(),from=$('dateFrom').value,to=$('dateTo').value;
- if(!searched){$('count').textContent='';$('entries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、作業記録を表示します。</div>';return}
+ if(!searched){shownIds=[];$('count').textContent='';$('entries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、作業記録を表示します。</div>';return}
  const list=base.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
- $('count').textContent=`${list.length}件`;
+ shownIds=list.map(r=>r.id);$('count').textContent=`${list.length}件`;
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
  <div class="entry-top"><div><span class="entry-date" data-open="${esc(r.id)}" style="cursor:pointer;text-decoration:underline" title="押すと入力画面に呼び出します">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div>
  <div class="actions" style="margin:0"><button data-edit="${esc(r.id)}">編集</button><button class="danger" data-delete="${esc(r.id)}">削除</button></div></div>
@@ -266,11 +266,10 @@ function showView(){const isList=location.hash==='#list';formPanel.classList.tog
 $('openList').addEventListener('click',()=>{searched=false;render();location.hash='list';showView()});
 $('searchBtn').addEventListener('click',()=>{searched=true;render()});
 $('deleteRangeBtn').addEventListener('click',async()=>{
- const y1=$('yearFilter').value,y2=$('yearTo').value;
- const targets=records.filter(r=>{const y=yearOf(r);return y>=y1&&y<=y2});
- if(!targets.length){alert(`${y1}年〜${y2}年の記録はありません。`);return}
- if(!confirm(`${y1}年〜${y2}年の作業記録 ${targets.length}件を削除します。\n削除すると元に戻せません。\n事前にJSONバックアップを取ることをおすすめします。\n\n本当に削除しますか？`))return;
- const ids=new Set(targets.map(r=>r.id));
+ const ids=new Set(shownIds);
+ const targets=records.filter(r=>ids.has(r.id));
+ if(!searched||!targets.length){alert('削除する検索結果がありません。先に「検索」を押してください。');return}
+ if(!confirm(`検索結果の作業記録 ${targets.length}件をすべて削除します。\n削除すると元に戻せません。\n事前にJSONバックアップを取ることをおすすめします。\n\n本当に削除しますか？`))return;
  records=records.filter(r=>!ids.has(r.id));
  if(editingId&&ids.has(editingId))resetForm();
  const pending=persist();render();await pending;
