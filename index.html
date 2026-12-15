@@ -75,8 +75,26 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <span class="count" id="count"></span>
 </div>
 <p class="note">年度・作物・キーワード・日付範囲を組み合わせて絞り込み、「検索」を押すと作業記録を表示します。空欄の項目では絞り込みません。日付を押すと、その記録を入力画面に呼び出します。</p>
-<div class="actions" style="margin:6px 0 0"><button type="button" id="deleteRangeBtn" class="danger">検索結果をすべて削除</button></div>
 <div id="entries"></div>
+</section>
+
+<section class="panel hidden" id="delPanel">
+<h2>記録の一括削除</h2>
+<div class="actions" style="margin:0 0 13px"><button type="button" id="delBack">入力画面に戻る</button></div>
+<div class="toolbar">
+ <div class="field" style="min-width:240px"><label for="delYearFrom">年度（範囲）</label><div style="display:flex;gap:6px;align-items:center"><select id="delYearFrom"></select><span>〜</span><select id="delYearTo"></select></div></div>
+ <div class="field"><label for="delCrop">作物</label><input id="delCrop" placeholder="例：水稲（空欄はすべて）"></div>
+ <div class="field"><label for="delSearch">キーワード検索</label><input id="delSearch" placeholder="作業内容・圃場・備考"></div>
+</div>
+<div class="toolbar" style="margin-top:12px">
+ <div class="field"><label for="delDateFrom">開始日</label><input id="delDateFrom" type="date"></div>
+ <div class="field"><label for="delDateTo">終了日</label><input id="delDateTo" type="date"></div>
+ <div class="actions" style="margin:0"><button type="button" id="delSearchBtn" class="primary">検索</button><button type="button" id="delClearBtn">条件をクリア</button></div>
+ <span class="count" id="delCount"></span>
+</div>
+<p class="note">条件を選んで「検索」を押すと、表示された記録を下のボタンですべて削除できます。条件をすべて空にして検索すると、すべての記録が対象になります。削除すると元に戻せません。</p>
+<div class="actions" style="margin:6px 0 0"><button type="button" id="delAllBtn" class="danger">検索結果をすべて削除</button></div>
+<div id="delEntries"></div>
 </section>
 
 <section class="panel">
@@ -84,6 +102,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="actions"><button id="backupJson">JSONバックアップ</button><label class="file-label" for="restoreJson">JSONから復元</label><input id="restoreJson" class="hidden" type="file" accept=".json,application/json"></div>
 <p class="note">対応しているブラウザでは、記録はこのブラウザ内に保存されます。iPhoneのSafariなど内部保存が使えない場合は、保存するとHTMLファイルがダウンロードされます。そのファイルを開けば、iPhone・Mac・Windowsで続きから使えます。別の端末へ移すときはJSONバックアップも使えます。Excel・CSV出力は選択年度の全記録を出力します。</p>
 <div id="storageStatus" class="muted"></div>
+<div class="actions"><button type="button" id="openDelete" class="danger">記録の一括削除ページを開く</button></div>
 <p class="note"><a href="https://github.com/smartboueki-creator/farm-diary/settings" target="_blank" rel="noopener">GitHubの設定を開く</a></p>
 </section>
 </div>
@@ -96,7 +115,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const PAGE_TEMPLATE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const KEY='farmWorkDiary_v2';
 const FILE_NAME='agricultural_work_diary_v3.html';
-let records=[],editingId=null,focusYear=null,searched=false,shownIds=[];
+let records=[],editingId=null,focusYear=null,searched=false;
 const $=id=>document.getElementById(id);
 const fields=['date','crop','work','fieldName','fieldNote','note'];
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -164,9 +183,9 @@ function baseFiltered(){
 function render(){
  refreshFilters();
  const base=baseFiltered(),from=$('dateFrom').value,to=$('dateTo').value;
- if(!searched){shownIds=[];$('count').textContent='';$('entries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、作業記録を表示します。</div>';return}
+ if(!searched){$('count').textContent='';$('entries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、作業記録を表示します。</div>';return}
  const list=base.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
- shownIds=list.map(r=>r.id);$('count').textContent=`${list.length}件`;
+ $('count').textContent=`${list.length}件`;
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
  <div class="entry-top"><div><span class="entry-date" data-open="${esc(r.id)}" style="cursor:pointer;text-decoration:underline" title="押すと入力画面に呼び出します">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div>
  <div class="actions" style="margin:0"><button data-edit="${esc(r.id)}">編集</button><button class="danger" data-delete="${esc(r.id)}">削除</button></div></div>
@@ -246,7 +265,7 @@ $('restoreJson').addEventListener('change',async e=>{const f=e.target.files[0];i
 const agIds=['crop','work','fieldName','fieldNote','note'];
 function growAll(){agIds.forEach(k=>{const el=$(k);el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px'})}
 agIds.forEach(k=>$(k).addEventListener('input',()=>{const el=$(k);el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px'}));
-window.addEventListener('resize',()=>{if(location.hash!=='#list')growAll()});
+window.addEventListener('resize',()=>{if(!location.hash||location.hash==='#')growAll()});
 const recallDate=()=>{
  const d=$('date').value;if(!d)return;
  const found=records.filter(r=>r.date===d).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
@@ -261,21 +280,42 @@ const recallDate=()=>{
  growAll();
 };
 $('date').addEventListener('change',recallDate);$('date').addEventListener('input',recallDate);
-const formPanel=$('logForm').closest('section'),listPanel=$('entries').closest('section'),backupPanel=$('backupJson').closest('section');
-function showView(){const isList=location.hash==='#list';formPanel.classList.toggle('hidden',isList);backupPanel.classList.toggle('hidden',isList);listPanel.classList.toggle('hidden',!isList);if(!isList)growAll();window.scrollTo(0,0)}
+const formPanel=$('logForm').closest('section'),listPanel=$('entries').closest('section'),backupPanel=$('backupJson').closest('section'),delPanel=$('delPanel');
+function showView(){const h=location.hash,isList=h==='#list',isDel=h==='#delete',isForm=!isList&&!isDel;formPanel.classList.toggle('hidden',!isForm);backupPanel.classList.toggle('hidden',!isForm);listPanel.classList.toggle('hidden',!isList);delPanel.classList.toggle('hidden',!isDel);if(isForm)growAll();window.scrollTo(0,0)}
 $('openList').addEventListener('click',()=>{searched=false;render();location.hash='list';showView()});
 $('searchBtn').addEventListener('click',()=>{searched=true;render()});
-$('deleteRangeBtn').addEventListener('click',async()=>{
- const ids=new Set(shownIds);
- const targets=records.filter(r=>ids.has(r.id));
- if(!searched||!targets.length){alert('削除する検索結果がありません。先に「検索」を押してください。');return}
- if(!confirm(`検索結果の作業記録 ${targets.length}件をすべて削除します。\n削除すると元に戻せません。\n事前にJSONバックアップを取ることをおすすめします。\n\n本当に削除しますか？`))return;
+$('backToForm').addEventListener('click',()=>{location.hash='';showView()});
+let delIds=[],delNoCond=false;
+function delYears(){const ys=[...new Set(records.map(yearOf).filter(Boolean))].sort().reverse();const h='<option value="">指定なし</option>'+ys.map(y=>`<option value="${y}">${y}年</option>`).join('');['delYearFrom','delYearTo'].forEach(id=>{const o=$(id).value;$(id).innerHTML=h;$(id).value=ys.includes(o)?o:''})}
+function delFiltered(){
+ const y1=$('delYearFrom').value,y2=$('delYearTo').value,c=$('delCrop').value.trim().toLowerCase(),q=$('delSearch').value.trim().toLowerCase(),f=$('delDateFrom').value,t=$('delDateTo').value;
+ return records.filter(r=>{const y=yearOf(r);return(!y1||y>=y1)&&(!y2||y<=y2)&&(!c||String(r.crop||'').toLowerCase().includes(c))&&(!q||fields.some(k=>String(r[k]||'').toLowerCase().includes(q)))&&(!f||r.date>=f)&&(!t||r.date<=t)}).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
+}
+function renderDel(show){
+ if(!show){delIds=[];$('delCount').textContent='';$('delEntries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、削除の対象になる記録を表示します。</div>';return}
+ const list=delFiltered();delIds=list.map(r=>r.id);
+ delNoCond=!$('delYearFrom').value&&!$('delYearTo').value&&!$('delCrop').value.trim()&&!$('delSearch').value.trim()&&!$('delDateFrom').value&&!$('delDateTo').value;
+ $('delCount').textContent=`${list.length}件`;
+ $('delEntries').innerHTML=list.length?list.map(r=>`<article class="entry">
+ <div class="entry-top"><div><span class="entry-date">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div></div>
+ ${r.work?`<p><strong>作業：</strong>${esc(r.work)}</p>`:''}${r.note?`<p><strong>備考：</strong>${esc(r.note)}</p>`:''}
+ ${r.fieldName?`<p><strong>圃場：</strong>${esc(r.fieldName)}</p>`:''}${r.fieldNote?`<p><strong>圃場備考：</strong>${esc(r.fieldNote)}</p>`:''}</article>`).join(''):'<div class="empty">該当する作業記録はありません。</div>';
+}
+['delYearFrom','delYearTo'].forEach(id=>$(id).addEventListener('change',()=>{const a=$('delYearFrom').value,b=$('delYearTo').value;if(a&&b&&a>b){alert('終了年度は開始年度以降を選択してください。');$(id).value=id==='delYearFrom'?b:a}}));
+['delDateFrom','delDateTo'].forEach(id=>$(id).addEventListener('change',()=>{if($('delDateFrom').value&&$('delDateTo').value&&$('delDateFrom').value>$('delDateTo').value){alert('終了日は開始日以降の日付を選択してください。');$(id).value=''}}));
+$('openDelete').addEventListener('click',()=>{delYears();renderDel(false);location.hash='delete';showView()});
+$('delBack').addEventListener('click',()=>{location.hash='';showView()});
+$('delSearchBtn').addEventListener('click',()=>renderDel(true));
+$('delClearBtn').addEventListener('click',()=>{['delYearFrom','delYearTo','delDateFrom','delDateTo'].forEach(id=>$(id).value='');$('delCrop').value='';$('delSearch').value='';renderDel(false)});
+$('delAllBtn').addEventListener('click',async()=>{
+ const ids=new Set(delIds),targets=records.filter(r=>ids.has(r.id));
+ if(!targets.length){alert('削除する検索結果がありません。先に「検索」を押してください。');return}
+ if(!confirm(`${delNoCond?'条件が空のため、すべての記録が対象です。\n':''}検索結果の作業記録 ${targets.length}件をすべて削除します。\n削除すると元に戻せません。\n事前にJSONバックアップを取ることをおすすめします。\n\n本当に削除しますか？`))return;
  records=records.filter(r=>!ids.has(r.id));
  if(editingId&&ids.has(editingId))resetForm();
- const pending=persist();render();await pending;
+ const pending=persist();render();delYears();renderDel(true);await pending;
  alert(`${targets.length}件を削除しました。`);
 });
-$('backToForm').addEventListener('click',()=>{location.hash='';showView()});
 window.addEventListener('hashchange',showView);
 load();render();recallDate();showView();
 })();
