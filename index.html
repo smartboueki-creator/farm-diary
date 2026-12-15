@@ -55,13 +55,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <div class="field"><label for="fieldNote">圃場に対する備考</label><input id="fieldNote" placeholder="例：水持ちが悪い、ぬかるみあり"></div>
  <div class="field wide"><label for="note">備考</label><textarea id="note" placeholder="作業状況、気づいたことなど"></textarea></div>
 </div>
-<div class="actions"><button class="primary" type="submit" id="saveBtn">記録を保存</button><button type="button" id="newBtn">新しい記録</button><button type="button" id="cancelEdit" class="hidden">編集をやめる</button></div>
+<div class="actions"><button class="primary" type="submit" id="saveBtn">記録を保存</button><button type="button" id="newBtn">新しい記録</button><button type="button" id="cancelEdit" class="hidden">編集をやめる</button><button type="button" id="openList">作業記録一覧を開く</button></div>
 <div id="saveStatus" class="notice hidden" role="status"></div>
 </form>
 </section>
 
 <section class="panel">
 <h2>作業記録一覧</h2>
+<div class="actions" style="margin:0 0 13px"><button type="button" id="backToForm">入力画面に戻る</button></div>
 <div class="toolbar">
  <div class="field"><label for="yearFilter">年度（年）</label><select id="yearFilter"></select></div>
  <div class="field"><label for="cropFilter">作物で絞り込み</label><select id="cropFilter"><option value="">すべて</option></select></div>
@@ -73,7 +74,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <div class="actions" style="margin:0"><button type="button" id="clearDateRange">期間指定を解除</button></div>
  <span class="count" id="count"></span>
 </div>
-<p class="note">開始日・終了日をカレンダーから選択すると、その期間の作業記録を表示します。どちらも未指定の場合は、選択年度の記録をすべて表示します。</p>
+<p class="note">開始日・終了日をカレンダーから選択すると、その期間の作業記録を表示します。日付を押すと、その記録を入力画面に呼び出します。</p>
 <div id="entries"></div>
 </section>
 
@@ -162,10 +163,11 @@ function baseFiltered(){
 function render(){
  refreshFilters();
  const base=baseFiltered(),from=$('dateFrom').value,to=$('dateTo').value;
+ if(!from&&!to){$('count').textContent='';$('entries').innerHTML='<div class="empty">開始日・終了日を選ぶと、その期間の作業記録を表示します。</div>';return}
  const list=base.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
  $('count').textContent=`${list.length}件`;
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
- <div class="entry-top"><div><span class="entry-date">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div>
+ <div class="entry-top"><div><span class="entry-date" data-open="${esc(r.id)}" style="cursor:pointer;text-decoration:underline" title="押すと入力画面に呼び出します">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div>
  <div class="actions" style="margin:0"><button data-edit="${esc(r.id)}">編集</button><button class="danger" data-delete="${esc(r.id)}">削除</button></div></div>
  ${r.work?`<p><strong>作業：</strong>${esc(r.work)}</p>`:''}${r.fieldName?`<p><strong>圃場：</strong>${esc(r.fieldName)}</p>`:''}
  ${r.fieldNote?`<p><strong>圃場備考：</strong>${esc(r.fieldNote)}</p>`:''}${r.note?`<p><strong>備考：</strong>${esc(r.note)}</p>`:''}</article>`).join(''):'<div class="empty">該当する作業記録はありません。</div>';
@@ -176,29 +178,32 @@ $('logForm').addEventListener('submit',async e=>{
  e.preventDefault();
  const data=Object.fromEntries(fields.map(k=>[k,$(k).value.trim()]));
  if(!data.date){showStatus('日付を入力してください。',true);return}
- if(editingId){const i=records.findIndex(r=>r.id===editingId);if(i>=0)records[i]={...records[i],...data,updatedAt:Date.now()}}
- else records.push({...data,id:newId(),createdAt:Date.now(),updatedAt:Date.now()});
+ let savedId;
+ const idx=editingId?records.findIndex(r=>r.id===editingId):-1;
+ if(idx>=0){records[idx]={...records[idx],...data,updatedAt:Date.now()};savedId=records[idx].id}
+ else{const rec={...data,id:newId(),createdAt:Date.now(),updatedAt:Date.now()};records.push(rec);savedId=rec.id}
  if(($('dateFrom').value&&data.date<$('dateFrom').value)||($('dateTo').value&&data.date>$('dateTo').value)){$('dateFrom').value='';$('dateTo').value='';}
  focusYear=data.date.slice(0,4);
  const pending=persist();render();
  const result=await pending;
- if(result.ok&&result.mode==='local')showStatus('保存しました。下の一覧に記録が表示されています。入力欄は消さずに残しています。');
+ if(result.ok&&result.mode==='local')showStatus('保存しました。入力欄はそのまま残しています。一覧は「作業記録一覧を開く」から確認できます。');
  else if(result.ok)showStatus('保存しました。ダウンロードまたは共有されたHTMLファイルを、次回から開いてください。iPhone・Mac・Windowsで同じ記録を続けられます。入力欄は消さずに残しています。');
  else if(result.mode==='abort')showStatus('保存をキャンセルしました。もう一度「記録を保存」を押してください。',true);
  else showStatus('保存に失敗しました。JSONバックアップを試す前に、ブラウザの保存設定をご確認ください。',true);
- if(editingId){editingId=null;$('formTitle').textContent='作業を記録する';$('saveBtn').textContent='記録を保存';$('cancelEdit').classList.add('hidden')}
+ editingId=savedId;$('formTitle').textContent='作業記録を編集';$('saveBtn').textContent='変更を保存';$('cancelEdit').classList.remove('hidden');
 });
 $('newBtn').addEventListener('click',resetForm);$('cancelEdit').addEventListener('click',resetForm);
 $('entries').addEventListener('click',async e=>{
- const edit=e.target.closest('[data-edit]')?.dataset.edit,del=e.target.closest('[data-delete]')?.dataset.delete;
- if(edit){const r=records.find(x=>x.id===edit);if(!r)return;fields.forEach(k=>$(k).value=r[k]||'');editingId=edit;$('formTitle').textContent='作業記録を編集';$('saveBtn').textContent='変更を保存';$('cancelEdit').classList.remove('hidden');$('saveStatus').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'})}
- if(del&&confirm('この作業記録を削除しますか？')){records=records.filter(x=>x.id!==del);const pending=persist();render();await pending;}
+ const editEl=e.target.closest('[data-edit],[data-open]'),edit=editEl?(editEl.dataset.edit||editEl.dataset.open):undefined,del=e.target.closest('[data-delete]')?.dataset.delete;
+ if(edit){const r=records.find(x=>x.id===edit);if(!r)return;fields.forEach(k=>$(k).value=r[k]||'');editingId=edit;$('formTitle').textContent='作業記録を編集';$('saveBtn').textContent='変更を保存';$('cancelEdit').classList.remove('hidden');$('saveStatus').classList.add('hidden');location.hash='';showView();window.scrollTo(0,0)}
+ if(del&&confirm('この作業記録を削除しますか？')){records=records.filter(x=>x.id!==del);if(editingId===del)resetForm();const pending=persist();render();await pending;}
 });
 $('clearDateRange').addEventListener('click',()=>{$('dateFrom').value='';$('dateTo').value='';render()});
 ['dateFrom','dateTo'].forEach(id=>$(id).addEventListener('change',()=>{
  if($('dateFrom').value&&$('dateTo').value&&$('dateFrom').value>$('dateTo').value){
   alert('終了日は開始日以降の日付を選択してください。');$(id).value='';return;
  }
+ const dv=$(id).value;if(dv&&[...$('yearFilter').options].some(o=>o.value===dv.slice(0,4)))$('yearFilter').value=dv.slice(0,4);
  render();
 }));
 ['yearFilter','cropFilter','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',render));
@@ -238,6 +243,23 @@ function simpleXlsx(rows){
 $('exportXlsx').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}if(window.XLSX){const ws=XLSX.utils.json_to_sheet(rows);ws['!cols']=[{wch:14},{wch:16},{wch:28},{wch:20},{wch:32},{wch:40}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'作業記録');XLSX.writeFile(wb,`農業作業日誌_${y}.xlsx`);return}download(simpleXlsx(rows),`農業作業日誌_${y}.xlsx`);});
 $('backupJson').addEventListener('click',()=>download(new Blob([JSON.stringify({app:'農業年間作業日誌',version:2,records},null,2)],{type:'application/json'}),`農業作業日誌_backup_${localToday()}.json`));
 $('restoreJson').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const obj=JSON.parse(await f.text()),incoming=Array.isArray(obj)?obj:obj.records;if(!Array.isArray(incoming)||!incoming.every(r=>r&&r.date&&r.id))throw 0;if(confirm(`${incoming.length}件のデータを現在の記録に追加しますか？`)){const ids=new Set(records.map(r=>r.id));incoming.forEach(r=>{if(!ids.has(r.id))records.push(r)});const pending=persist();render();const result=await pending;alert(result.ok?(result.mode==='local'?'読み込みました。':'読み込みました。ダウンロードまたは共有されたHTMLファイルを次回開いてください。'):'ブラウザ内には保存できませんでした。もう一度お試しください。');}}catch(_){alert('JSONバックアップを読み込めませんでした。')}e.target.value=''});
-load();render();
+$('date').addEventListener('change',()=>{
+ const d=$('date').value;if(!d)return;
+ const found=records.filter(r=>r.date===d).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+ if(found.length){
+  const r=found[0];fields.forEach(k=>$(k).value=r[k]||'');editingId=r.id;
+  $('formTitle').textContent='作業記録を編集';$('saveBtn').textContent='変更を保存';$('cancelEdit').classList.remove('hidden');
+  showStatus(found.length>1?`この日付には${found.length}件の記録があります。最新の1件を呼び出しました。他の記録は一覧から開けます。`:'この日付の保存済みの記録を呼び出しました。');
+ }else{
+  fields.forEach(k=>{if(k!=='date')$(k).value=''});editingId=null;
+  $('formTitle').textContent='作業を記録する';$('saveBtn').textContent='記録を保存';$('cancelEdit').classList.add('hidden');$('saveStatus').classList.add('hidden');
+ }
+});
+const formPanel=$('logForm').closest('section'),listPanel=$('entries').closest('section'),backupPanel=$('backupJson').closest('section');
+function showView(){const isList=location.hash==='#list';formPanel.classList.toggle('hidden',isList);backupPanel.classList.toggle('hidden',isList);listPanel.classList.toggle('hidden',!isList);window.scrollTo(0,0)}
+$('openList').addEventListener('click',()=>{location.hash='list';showView()});
+$('backToForm').addEventListener('click',()=>{location.hash='';showView()});
+window.addEventListener('hashchange',showView);
+load();render();showView();
 })();
 </script></body></html>
