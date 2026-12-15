@@ -71,7 +71,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="toolbar" style="margin-top:12px">
  <div class="field"><label for="dateFrom">開始日</label><input id="dateFrom" type="date"></div>
  <div class="field"><label for="dateTo">終了日</label><input id="dateTo" type="date"></div>
- <div class="actions" style="margin:0"><button type="button" id="clearDateRange">期間指定を解除</button></div>
+ <div class="actions" style="margin:0"><button type="button" id="searchBtn" class="primary">検索</button><button type="button" id="clearDateRange">期間指定を解除</button></div>
  <span class="count" id="count"></span>
 </div>
 <p class="note">開始日・終了日をカレンダーから選択すると、その期間の作業記録を表示します。日付を押すと、その記録を入力画面に呼び出します。</p>
@@ -83,6 +83,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="actions"><button id="backupJson">JSONバックアップ</button><label class="file-label" for="restoreJson">JSONから復元</label><input id="restoreJson" class="hidden" type="file" accept=".json,application/json"></div>
 <p class="note">対応しているブラウザでは、記録はこのブラウザ内に保存されます。iPhoneのSafariなど内部保存が使えない場合は、保存するとHTMLファイルがダウンロードされます。そのファイルを開けば、iPhone・Mac・Windowsで続きから使えます。別の端末へ移すときはJSONバックアップも使えます。Excel・CSV出力は選択年度の全記録を出力します。</p>
 <div id="storageStatus" class="muted"></div>
+<p class="note"><a href="https://github.com/smartboueki-creator/farm-diary/settings" target="_blank" rel="noopener">GitHubの設定を開く</a></p>
 </section>
 </div>
 
@@ -94,7 +95,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 const PAGE_TEMPLATE='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const KEY='farmWorkDiary_v2';
 const FILE_NAME='agricultural_work_diary_v3.html';
-let records=[],editingId=null,focusYear=null;
+let records=[],editingId=null,focusYear=null,searched=false;
 const $=id=>document.getElementById(id);
 const fields=['date','crop','work','fieldName','fieldNote','note'];
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -163,7 +164,7 @@ function baseFiltered(){
 function render(){
  refreshFilters();
  const base=baseFiltered(),from=$('dateFrom').value,to=$('dateTo').value;
- if(!from&&!to){$('count').textContent='';$('entries').innerHTML='<div class="empty">開始日・終了日を選ぶと、その期間の作業記録を表示します。</div>';return}
+ if(!searched||(!from&&!to)){$('count').textContent='';$('entries').innerHTML='<div class="empty">開始日・終了日を選んで「検索」を押すと、その期間の作業記録を表示します。</div>';return}
  const list=base.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
  $('count').textContent=`${list.length}件`;
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
@@ -198,15 +199,13 @@ $('entries').addEventListener('click',async e=>{
  if(edit){const r=records.find(x=>x.id===edit);if(!r)return;fields.forEach(k=>$(k).value=r[k]||'');editingId=edit;$('formTitle').textContent='作業記録を編集';$('saveBtn').textContent='変更を保存';$('cancelEdit').classList.remove('hidden');$('saveStatus').classList.add('hidden');location.hash='';showView();window.scrollTo(0,0)}
  if(del&&confirm('この作業記録を削除しますか？')){records=records.filter(x=>x.id!==del);if(editingId===del)resetForm();const pending=persist();render();await pending;}
 });
-$('clearDateRange').addEventListener('click',()=>{$('dateFrom').value='';$('dateTo').value='';render()});
+$('clearDateRange').addEventListener('click',()=>{$('dateFrom').value='';$('dateTo').value='';searched=false;render()});
 ['dateFrom','dateTo'].forEach(id=>$(id).addEventListener('change',()=>{
  if($('dateFrom').value&&$('dateTo').value&&$('dateFrom').value>$('dateTo').value){
   alert('終了日は開始日以降の日付を選択してください。');$(id).value='';return;
  }
  const dv=$(id).value;if(dv&&[...$('yearFilter').options].some(o=>o.value===dv.slice(0,4)))$('yearFilter').value=dv.slice(0,4);
- render();
 }));
-['yearFilter','cropFilter','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',render));
 function exportRows(year){return records.filter(r=>yearOf(r)===year).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({'日付':r.date,'作物':r.crop,'作業内容':r.work,'圃場':r.fieldName,'圃場に対する備考':r.fieldNote,'備考':r.note}))}
 $('exportCsv').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}const cols=Object.keys(rows[0]),csv=[cols,...rows.map(r=>cols.map(c=>r[c]??''))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');download(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}),`農業作業日誌_${y}.csv`)});
 function crc32(buf){let c=~0;for(let i=0;i<buf.length;i++){c^=buf[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return ~c>>>0;}
@@ -243,7 +242,7 @@ function simpleXlsx(rows){
 $('exportXlsx').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}if(window.XLSX){const ws=XLSX.utils.json_to_sheet(rows);ws['!cols']=[{wch:14},{wch:16},{wch:28},{wch:20},{wch:32},{wch:40}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'作業記録');XLSX.writeFile(wb,`農業作業日誌_${y}.xlsx`);return}download(simpleXlsx(rows),`農業作業日誌_${y}.xlsx`);});
 $('backupJson').addEventListener('click',()=>download(new Blob([JSON.stringify({app:'農業年間作業日誌',version:2,records},null,2)],{type:'application/json'}),`農業作業日誌_backup_${localToday()}.json`));
 $('restoreJson').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const obj=JSON.parse(await f.text()),incoming=Array.isArray(obj)?obj:obj.records;if(!Array.isArray(incoming)||!incoming.every(r=>r&&r.date&&r.id))throw 0;if(confirm(`${incoming.length}件のデータを現在の記録に追加しますか？`)){const ids=new Set(records.map(r=>r.id));incoming.forEach(r=>{if(!ids.has(r.id))records.push(r)});const pending=persist();render();const result=await pending;alert(result.ok?(result.mode==='local'?'読み込みました。':'読み込みました。ダウンロードまたは共有されたHTMLファイルを次回開いてください。'):'ブラウザ内には保存できませんでした。もう一度お試しください。');}}catch(_){alert('JSONバックアップを読み込めませんでした。')}e.target.value=''});
-$('date').addEventListener('change',()=>{
+const recallDate=()=>{
  const d=$('date').value;if(!d)return;
  const found=records.filter(r=>r.date===d).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
  if(found.length){
@@ -254,12 +253,14 @@ $('date').addEventListener('change',()=>{
   fields.forEach(k=>{if(k!=='date')$(k).value=''});editingId=null;
   $('formTitle').textContent='作業を記録する';$('saveBtn').textContent='記録を保存';$('cancelEdit').classList.add('hidden');$('saveStatus').classList.add('hidden');
  }
-});
+};
+$('date').addEventListener('change',recallDate);$('date').addEventListener('input',recallDate);
 const formPanel=$('logForm').closest('section'),listPanel=$('entries').closest('section'),backupPanel=$('backupJson').closest('section');
 function showView(){const isList=location.hash==='#list';formPanel.classList.toggle('hidden',isList);backupPanel.classList.toggle('hidden',isList);listPanel.classList.toggle('hidden',!isList);window.scrollTo(0,0)}
-$('openList').addEventListener('click',()=>{location.hash='list';showView()});
+$('openList').addEventListener('click',()=>{searched=false;render();location.hash='list';showView()});
+$('searchBtn').addEventListener('click',()=>{searched=true;render()});
 $('backToForm').addEventListener('click',()=>{location.hash='';showView()});
 window.addEventListener('hashchange',showView);
-load();render();showView();
+load();render();recallDate();showView();
 })();
 </script></body></html>
