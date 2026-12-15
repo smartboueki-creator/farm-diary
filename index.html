@@ -64,8 +64,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <h2>作業記録一覧</h2>
 <div class="actions" style="margin:0 0 13px"><button type="button" id="backToForm">入力画面に戻る</button></div>
 <div class="toolbar">
- <div class="field"><label for="yearFilter">年度（年）</label><select id="yearFilter"></select></div>
- <div class="field"><label for="cropFilter">作物で絞り込み</label><select id="cropFilter"><option value="">すべて</option></select></div>
+ <div class="field" style="min-width:240px"><label for="yearFilter">年度（範囲）</label><div style="display:flex;gap:6px;align-items:center"><select id="yearFilter"></select><span>〜</span><select id="yearTo"></select></div></div>
+ <div class="field"><label for="cropFilter">作物</label><input id="cropFilter" list="cropFilterOptions" placeholder="例：水稲（空欄はすべて）"><datalist id="cropFilterOptions"></datalist></div>
  <div class="field"><label for="search">キーワード検索</label><input id="search" placeholder="作業内容・圃場・備考"></div>
 </div>
 <div class="toolbar" style="margin-top:12px">
@@ -74,7 +74,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <div class="actions" style="margin:0"><button type="button" id="searchBtn" class="primary">検索</button><button type="button" id="clearDateRange">期間指定を解除</button></div>
  <span class="count" id="count"></span>
 </div>
-<p class="note">開始日・終了日をカレンダーから選択すると、その期間の作業記録を表示します。日付を押すと、その記録を入力画面に呼び出します。</p>
+<p class="note">年度・作物・キーワード・日付範囲を組み合わせて絞り込み、「検索」を押すと作業記録を表示します。空欄の項目では絞り込みません。日付を押すと、その記録を入力画面に呼び出します。</p>
 <div id="entries"></div>
 </section>
 
@@ -146,25 +146,24 @@ function persist(){
  return Promise.resolve(done('download'));
 }
 function refreshFilters(){
- const years=[...new Set(records.map(yearOf).filter(Boolean))].sort().reverse(),old=$('yearFilter').value,now=String(new Date().getFullYear());
+ const years=[...new Set(records.map(yearOf).filter(Boolean))],now=String(new Date().getFullYear());
  const yearOptions=[...new Set([now,...years])].sort().reverse();
- $('yearFilter').innerHTML=yearOptions.map(y=>`<option value="${y}">${y}年</option>`).join('');
- let next=years.includes(old)?old:(years.includes(now)?now:(years[0]||now));
- if(focusYear&&yearOptions.includes(focusYear))next=focusYear;
- focusYear=null;
- $('yearFilter').value=next;
- const crops=[...new Set(records.map(r=>r.crop).filter(Boolean))].sort(),oldCrop=$('cropFilter').value;
- $('cropFilter').innerHTML='<option value="">すべて</option>'+crops.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
- $('cropFilter').value=crops.includes(oldCrop)?oldCrop:'';
+ const html=yearOptions.map(y=>`<option value="${y}">${y}年</option>`).join('');
+ const oldFrom=$('yearFilter').value,oldTo=$('yearTo').value;
+ $('yearFilter').innerHTML=html;$('yearTo').innerHTML=html;
+ $('yearFilter').value=yearOptions.includes(oldFrom)?oldFrom:now;
+ $('yearTo').value=yearOptions.includes(oldTo)?oldTo:now;
+ const crops=[...new Set(records.map(r=>r.crop).filter(Boolean))].sort();
+ $('cropFilterOptions').innerHTML=crops.map(c=>`<option value="${esc(c)}">`).join('');
 }
 function baseFiltered(){
- const y=$('yearFilter').value,c=$('cropFilter').value,q=$('search').value.trim().toLowerCase();
- return records.filter(r=>yearOf(r)===y&&(!c||r.crop===c)&&(!q||fields.some(k=>String(r[k]||'').toLowerCase().includes(q))));
+ const y1=$('yearFilter').value,y2=$('yearTo').value,c=$('cropFilter').value.trim().toLowerCase(),q=$('search').value.trim().toLowerCase();
+ return records.filter(r=>{const y=yearOf(r);return y>=y1&&y<=y2&&(!c||String(r.crop||'').toLowerCase().includes(c))&&(!q||fields.some(k=>String(r[k]||'').toLowerCase().includes(q)))});
 }
 function render(){
  refreshFilters();
  const base=baseFiltered(),from=$('dateFrom').value,to=$('dateTo').value;
- if(!searched||(!from&&!to)){$('count').textContent='';$('entries').innerHTML='<div class="empty">開始日・終了日を選んで「検索」を押すと、その期間の作業記録を表示します。</div>';return}
+ if(!searched){$('count').textContent='';$('entries').innerHTML='<div class="empty">条件を選んで「検索」を押すと、作業記録を表示します。</div>';return}
  const list=base.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)).sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
  $('count').textContent=`${list.length}件`;
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
@@ -204,8 +203,8 @@ $('clearDateRange').addEventListener('click',()=>{$('dateFrom').value='';$('date
  if($('dateFrom').value&&$('dateTo').value&&$('dateFrom').value>$('dateTo').value){
   alert('終了日は開始日以降の日付を選択してください。');$(id).value='';return;
  }
- const dv=$(id).value;if(dv&&[...$('yearFilter').options].some(o=>o.value===dv.slice(0,4)))$('yearFilter').value=dv.slice(0,4);
 }));
+['yearFilter','yearTo'].forEach(id=>$(id).addEventListener('change',()=>{if($('yearFilter').value>$('yearTo').value){alert('終了年度は開始年度以降を選択してください。');$(id).value=id==='yearFilter'?$('yearTo').value:$('yearFilter').value}}));
 function exportRows(year){return records.filter(r=>yearOf(r)===year).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({'日付':r.date,'作物':r.crop,'作業内容':r.work,'圃場':r.fieldName,'圃場に対する備考':r.fieldNote,'備考':r.note}))}
 $('exportCsv').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}const cols=Object.keys(rows[0]),csv=[cols,...rows.map(r=>cols.map(c=>r[c]??''))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');download(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}),`農業作業日誌_${y}.csv`)});
 function crc32(buf){let c=~0;for(let i=0;i<buf.length;i++){c^=buf[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return ~c>>>0;}
