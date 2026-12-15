@@ -26,7 +26,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .count{color:#647166;font-size:.9rem;margin-left:auto}
 .entry{border:1px solid #e1e8df;border-radius:11px;padding:13px;margin-top:10px}
 .entry-top{display:flex;justify-content:space-between;gap:12px;align-items:start}
-.entry-date{font-weight:750;color:#315b3b}.tag{display:inline-block;background:#edf4eb;color:#3c6242;border-radius:20px;padding:3px 9px;font-size:.8rem;margin-left:6px}
+.entry-date{font-weight:750;color:#315b3b}.tag{white-space:pre-wrap;display:inline-block;background:#edf4eb;color:#3c6242;border-radius:20px;padding:3px 9px;font-size:.8rem;margin-left:6px}
 .entry p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{text-align:center;color:#718073;padding:25px 8px}
 .notice{padding:10px 12px;border-radius:9px;background:#eef6ed;color:#315b3b;font-size:.9rem;margin-top:12px}
@@ -49,12 +49,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <form id="logForm">
 <div class="grid">
  <div class="field"><label for="date">日付 *</label><input id="date" type="date" required></div>
- <div class="field"><label for="crop">作物</label><input id="crop" list="cropOptions" placeholder="例：水稲、大豆、大麦">
- <datalist id="cropOptions"><option value="水稲"><option value="大豆"><option value="大麦"><option value="ブロッコリー"><option value="小松菜"><option value="白ねぎ"><option value="その他"></datalist></div>
+ <div class="field"><label for="crop">作物</label><textarea id="crop" class="ag ag1" rows="1" placeholder="例：水稲、大豆、大麦"></textarea></div>
  <div class="field wide"><label for="work">作業内容</label><textarea id="work" class="ag ag1" rows="1" placeholder="例：荒起こし、田植え、農薬散布"></textarea></div>
+ <div class="field wide"><label for="note">備考</label><textarea id="note" class="ag" placeholder="作業状況、気づいたことなど"></textarea></div>
  <div class="field"><label for="fieldName">圃場</label><textarea id="fieldName" class="ag ag1" rows="1" placeholder="例：A-001、鳴鹿1号"></textarea></div>
  <div class="field"><label for="fieldNote">圃場に対する備考</label><textarea id="fieldNote" class="ag ag1" rows="1" placeholder="例：水持ちが悪い、ぬかるみあり"></textarea></div>
- <div class="field wide"><label for="note">備考</label><textarea id="note" class="ag" placeholder="作業状況、気づいたことなど"></textarea></div>
 </div>
 <div class="actions"><button class="primary" type="submit" id="saveBtn">記録を保存</button><button type="button" id="newBtn">新しい記録</button><button type="button" id="cancelEdit" class="hidden">編集をやめる</button><button type="button" id="openList">作業記録一覧を開く</button></div>
 <div id="saveStatus" class="notice hidden" role="status"></div>
@@ -76,6 +75,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  <span class="count" id="count"></span>
 </div>
 <p class="note">年度・作物・キーワード・日付範囲を組み合わせて絞り込み、「検索」を押すと作業記録を表示します。空欄の項目では絞り込みません。日付を押すと、その記録を入力画面に呼び出します。</p>
+<div class="actions" style="margin:6px 0 0"><button type="button" id="deleteRangeBtn" class="danger">選択した年度の記録を削除</button></div>
 <div id="entries"></div>
 </section>
 
@@ -170,8 +170,8 @@ function render(){
  $('entries').innerHTML=list.length?list.map(r=>`<article class="entry">
  <div class="entry-top"><div><span class="entry-date" data-open="${esc(r.id)}" style="cursor:pointer;text-decoration:underline" title="押すと入力画面に呼び出します">${esc(r.date)}</span>${r.crop?`<span class="tag">${esc(r.crop)}</span>`:''}</div>
  <div class="actions" style="margin:0"><button data-edit="${esc(r.id)}">編集</button><button class="danger" data-delete="${esc(r.id)}">削除</button></div></div>
- ${r.work?`<p><strong>作業：</strong>${esc(r.work)}</p>`:''}${r.fieldName?`<p><strong>圃場：</strong>${esc(r.fieldName)}</p>`:''}
- ${r.fieldNote?`<p><strong>圃場備考：</strong>${esc(r.fieldNote)}</p>`:''}${r.note?`<p><strong>備考：</strong>${esc(r.note)}</p>`:''}</article>`).join(''):'<div class="empty">該当する作業記録はありません。</div>';
+ ${r.work?`<p><strong>作業：</strong>${esc(r.work)}</p>`:''}${r.note?`<p><strong>備考：</strong>${esc(r.note)}</p>`:''}
+ ${r.fieldName?`<p><strong>圃場：</strong>${esc(r.fieldName)}</p>`:''}${r.fieldNote?`<p><strong>圃場備考：</strong>${esc(r.fieldNote)}</p>`:''}</article>`).join(''):'<div class="empty">該当する作業記録はありません。</div>';
 }
 function showStatus(msg,error=false){const el=$('saveStatus');el.textContent=msg;el.classList.remove('hidden','error');if(error)el.classList.add('error')}
 function resetForm(){editingId=null;$('logForm').reset();$('date').value=localToday();$('formTitle').textContent='作業を記録する';$('saveBtn').textContent='記録を保存';$('cancelEdit').classList.add('hidden');$('saveStatus').classList.add('hidden');growAll()}
@@ -206,7 +206,7 @@ $('clearDateRange').addEventListener('click',()=>{$('dateFrom').value='';$('date
  }
 }));
 ['yearFilter','yearTo'].forEach(id=>$(id).addEventListener('change',()=>{if($('yearFilter').value>$('yearTo').value){alert('終了年度は開始年度以降を選択してください。');$(id).value=id==='yearFilter'?$('yearTo').value:$('yearFilter').value}}));
-function exportRows(year){return records.filter(r=>yearOf(r)===year).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({'日付':r.date,'作物':r.crop,'作業内容':r.work,'圃場':r.fieldName,'圃場に対する備考':r.fieldNote,'備考':r.note}))}
+function exportRows(year){return records.filter(r=>yearOf(r)===year).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({'日付':r.date,'作物':r.crop,'作業内容':r.work,'備考':r.note,'圃場':r.fieldName,'圃場に対する備考':r.fieldNote}))}
 $('exportCsv').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}const cols=Object.keys(rows[0]),csv=[cols,...rows.map(r=>cols.map(c=>r[c]??''))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');download(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}),`農業作業日誌_${y}.csv`)});
 function crc32(buf){let c=~0;for(let i=0;i<buf.length;i++){c^=buf[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return ~c>>>0;}
 function zipStore(files){
@@ -225,9 +225,10 @@ function zipStore(files){
 function xmlEsc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));}
 function colName(n){let s='';n+=1;while(n){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
 function simpleXlsx(rows){
- const cols=Object.keys(rows[0]||{}),widths=[14,16,28,20,32,40];
+ const cols=Object.keys(rows[0]||{}),widths=[14,16,36,40,20,36];
  const matrix=[cols,...rows.map(r=>cols.map(c=>r[c]??''))];
- const sheetData=matrix.map((row,ri)=>'<row r="'+(ri+1)+'">'+row.map((v,ci)=>'<c r="'+colName(ci)+(ri+1)+'" t="inlineStr" s="'+(ri===0?2:1)+'"><is><t xml:space="preserve">'+xmlEsc(v)+'</t></is></c>').join('')+'</row>').join('');
+ const rowHt=row=>{const n=Math.max(1,...row.map((v,ci)=>String(v).split('\n').reduce((a,l)=>{let u=0;for(const ch of l)u+=ch.charCodeAt(0)>255?2:1;return a+Math.max(1,Math.ceil(u/Math.max(1,(widths[ci]||20)-2)))},0)));return Math.max(20,n*18+3)};
+ const sheetData=matrix.map((row,ri)=>'<row r="'+(ri+1)+'" ht="'+rowHt(row)+'" customHeight="1">'+row.map((v,ci)=>'<c r="'+colName(ci)+(ri+1)+'" t="inlineStr" s="'+(ri===0?2:1)+'"><is><t xml:space="preserve">'+xmlEsc(v)+'</t></is></c>').join('')+'</row>').join('');
  const colsXml='<cols>'+cols.map((_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(widths[i]||20)+'" customWidth="1"/>').join('')+'</cols>';
  const sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+colsXml+'<sheetData>'+sheetData+'</sheetData></worksheet>';
  return zipStore([
@@ -242,7 +243,7 @@ function simpleXlsx(rows){
 $('exportXlsx').addEventListener('click',()=>{const y=$('yearFilter').value,rows=exportRows(y);if(!rows.length){alert('出力する記録がありません。');return}download(simpleXlsx(rows),`農業作業日誌_${y}.xlsx`);});
 $('backupJson').addEventListener('click',()=>download(new Blob([JSON.stringify({app:'農業年間作業日誌',version:2,records},null,2)],{type:'application/json'}),`農業作業日誌_backup_${localToday()}.json`));
 $('restoreJson').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const obj=JSON.parse(await f.text()),incoming=Array.isArray(obj)?obj:obj.records;if(!Array.isArray(incoming)||!incoming.every(r=>r&&r.date&&r.id))throw 0;if(confirm(`${incoming.length}件のデータを現在の記録に追加しますか？`)){const ids=new Set(records.map(r=>r.id));incoming.forEach(r=>{if(!ids.has(r.id))records.push(r)});const pending=persist();render();const result=await pending;alert(result.ok?(result.mode==='local'?'読み込みました。':'読み込みました。ダウンロードまたは共有されたHTMLファイルを次回開いてください。'):'ブラウザ内には保存できませんでした。もう一度お試しください。');}}catch(_){alert('JSONバックアップを読み込めませんでした。')}e.target.value=''});
-const agIds=['work','fieldName','fieldNote','note'];
+const agIds=['crop','work','fieldName','fieldNote','note'];
 function growAll(){agIds.forEach(k=>{const el=$(k);el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px'})}
 agIds.forEach(k=>$(k).addEventListener('input',()=>{const el=$(k);el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px'}));
 window.addEventListener('resize',()=>{if(location.hash!=='#list')growAll()});
@@ -264,6 +265,17 @@ const formPanel=$('logForm').closest('section'),listPanel=$('entries').closest('
 function showView(){const isList=location.hash==='#list';formPanel.classList.toggle('hidden',isList);backupPanel.classList.toggle('hidden',isList);listPanel.classList.toggle('hidden',!isList);if(!isList)growAll();window.scrollTo(0,0)}
 $('openList').addEventListener('click',()=>{searched=false;render();location.hash='list';showView()});
 $('searchBtn').addEventListener('click',()=>{searched=true;render()});
+$('deleteRangeBtn').addEventListener('click',async()=>{
+ const y1=$('yearFilter').value,y2=$('yearTo').value;
+ const targets=records.filter(r=>{const y=yearOf(r);return y>=y1&&y<=y2});
+ if(!targets.length){alert(`${y1}年〜${y2}年の記録はありません。`);return}
+ if(!confirm(`${y1}年〜${y2}年の作業記録 ${targets.length}件を削除します。\n削除すると元に戻せません。\n事前にJSONバックアップを取ることをおすすめします。\n\n本当に削除しますか？`))return;
+ const ids=new Set(targets.map(r=>r.id));
+ records=records.filter(r=>!ids.has(r.id));
+ if(editingId&&ids.has(editingId))resetForm();
+ const pending=persist();render();await pending;
+ alert(`${targets.length}件を削除しました。`);
+});
 $('backToForm').addEventListener('click',()=>{location.hash='';showView()});
 window.addEventListener('hashchange',showView);
 load();render();recallDate();showView();
